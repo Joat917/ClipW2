@@ -151,7 +151,7 @@ function renderCardContent(item: Entry): string {
   return `<div class="card-content">${escapeHtml(item.preview || "")}</div>`;
 }
 
-function renderCard(item: Entry, index: number): string {
+function renderCard(item: Entry): string {
   const cat = item.category || "unknown";
   const cfg = CATEGORY_CONFIG[cat] || { label: cat.toUpperCase(), color: "gray" };
   const contentHtml = renderCardContent(item);
@@ -177,7 +177,7 @@ function renderCard(item: Entry, index: number): string {
       <div class="card-header-left">
         <div class="card-icon icon-${cfg.color}">${getCategoryIcon(cat)}</div>
         <div>
-          <div class="card-title">#${index + 1} ${escapeHtml(item.format_name || "Unknown")}</div>
+          <div class="card-title">${escapeHtml(item.format_name || "Unknown")}</div>
           <div class="card-format">ID: ${item.format_id}</div>
         </div>
       </div>
@@ -241,7 +241,7 @@ function renderContent(data: ClipboardData): void {
     return;
   }
 
-  container.innerHTML = `<div class="cards">${filtered.map((f, i) => renderCard(f, i)).join("")}</div>`;
+  container.innerHTML = `<div class="cards">${filtered.map((f) => renderCard(f)).join("")}</div>`;
 
   container.querySelectorAll(".image-preview[data-format-id]").forEach((el) => {
     const formatId = Number((el as HTMLElement).dataset.formatId);

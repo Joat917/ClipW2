@@ -1,3 +1,5 @@
+use encoding_rs::{Encoding, EUC_JP, GB18030, GBK, SHIFT_JIS, UTF_16LE, UTF_8};
+
 pub fn calculate_hash(data: &[u8]) -> String {
     const FNV_OFFSET_BASIS: u64 = 0xcbf29ce484222325;
     const FNV_PRIME: u64 = 0x100000001b3;
@@ -51,16 +53,37 @@ pub fn is_ascii(data: &[u8]) -> bool {
     data.iter().all(|&b| b < 0x80)
 }
 
-pub fn decode_text_bytes(data: &[u8]) -> (String, &'static str) {
+
+pub fn decode_text_bytes(data: &[u8], reference: Option<&str>) -> (String, &'static str) {
+    let data = trim_trailing_nul(data);
     if data.is_empty() {
         return (String::new(), "unknown");
     }
-    let mut detector = chardetng::EncodingDetector::new();
-    detector.feed(data, true);
-    let encoding = detector.guess(None, true);
-    let encoding_name = encoding.name();
-    let (text, _, _) = encoding.decode(data);
-    (text.trim_end_matches('\0').to_string(), encoding_name)
+
+    let candidates: [&'static Encoding; 6] = [UTF_8, UTF_16LE, GBK, GB18030, SHIFT_JIS, EUC_JP];
+
+    if let Some(reference) = reference {
+        for encoding in candidates {
+            let (text, _, _) = encoding.decode(data);
+            if text.trim_end_matches('\0') == reference {
+                return (text.into_owned(), encoding.name());
+            }
+        }
+    }
+
+    if let Ok(text) = std::str::from_utf8(data) {
+        return (text.to_string(), "UTF-8");
+    }
+    let (text, _, _) = GBK.decode(data);
+    (text.trim_end_matches('\0').to_string(), GBK.name())
+}
+
+fn trim_trailing_nul(data: &[u8]) -> &[u8] {
+    let mut end = data.len();
+    while end > 0 && data[end - 1] == 0 {
+        end -= 1;
+    }
+    &data[..end]
 }
 
 pub fn safe_truncate(s: &str, max_bytes: usize) -> String {

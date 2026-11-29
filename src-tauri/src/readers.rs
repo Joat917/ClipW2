@@ -54,12 +54,29 @@ pub unsafe fn read_format(id: u32) -> windows::core::Result<(Entry, Option<Vec<u
         Ok(ClipboardHandle::Global(h)) => {
             let raw = read_global_memory(h);
             let data = raw.as_deref().unwrap_or_default();
+            let unicode_reference = if matches!(id, 1 | 4 | 5 | 7) {
+                read_unicodetext()
+            } else {
+                None
+            };
 
             let entry = match id {
-                1 => build_text_entry(data, name, id, "text", "纯文本 (ANSI)", desc),
-                4 => build_text_entry(data, name, id, "text", "SYLK (符号链接)", desc),
-                5 => build_text_entry(data, name, id, "text", "DIF (数据交换)", desc),
-                7 => build_text_entry(data, name, id, "text", "纯文本 (OEM)", desc),
+                1 => build_text_entry(
+                    data, name, id, "text", "纯文本 (ANSI)", desc,
+                    unicode_reference.as_deref(),
+                ),
+                4 => build_text_entry(
+                    data, name, id, "text", "SYLK (符号链接)", desc,
+                    unicode_reference.as_deref(),
+                ),
+                5 => build_text_entry(
+                    data, name, id, "text", "DIF (数据交换)", desc,
+                    unicode_reference.as_deref(),
+                ),
+                7 => build_text_entry(
+                    data, name, id, "text", "纯文本 (OEM)", desc,
+                    unicode_reference.as_deref(),
+                ),
                 8 => handle_dib(data, name, id, desc),
                 13 => build_text_entry_utf16(data, name, id, desc),
                 17 => handle_dib_v5(data, name, id, desc),
@@ -105,6 +122,26 @@ unsafe fn read_global_memory(h_global: HANDLE) -> Option<Vec<u8>> {
     Some(data)
 }
 
+unsafe fn read_unicodetext() -> Option<String> {
+    let h = GetClipboardData(13).ok()?;
+    if h.is_invalid() {
+        return None;
+    }
+    let data = read_global_memory(h)?;
+    if data.len() < 2 {
+        return None;
+    }
+    let u16_data: Vec<u16> = data
+        .chunks_exact(2)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .collect();
+    Some(
+        String::from_utf16_lossy(&u16_data)
+            .trim_end_matches('\0')
+            .to_string(),
+    )
+}
+
 fn build_text_entry(
     data: &[u8],
     name: String,
@@ -112,12 +149,13 @@ fn build_text_entry(
     default_cat: &str,
     type_label: &str,
     description: Option<String>,
+    unicode_reference: Option<&str>,
 ) -> windows::core::Result<Entry> {
     if data.is_empty() {
         return Ok(empty_entry(name, id, default_cat, type_label, description));
     }
 
-    let (text, encoding_name) = decode_text_bytes(data);
+    let (text, encoding_name) = decode_text_bytes(data, unicode_reference);
     let encoding = if is_ascii(data) { "ASCII" } else { encoding_name };
     Ok(make_text_entry(
         text,
@@ -172,7 +210,7 @@ fn build_labeled_text_entry(
     label_hint: &str,
     description: Option<String>,
 ) -> Entry {
-    let (text, enc) = decode_text_bytes(data);
+    let (text, enc) = decode_text_bytes(data, None);
     let encoding = if is_ascii(data) { "ASCII" } else { enc };
     let type_label = format!("{} ({})", type_prefix, label_hint);
     make_text_entry(
@@ -216,7 +254,7 @@ fn try_build_entry(
         ));
     }
 
-    let (text, enc) = decode_text_bytes(data);
+    let (text, enc) = decode_text_bytes(data, None);
     if is_printable_text(&text) {
         let type_label = format!("文本 ({})", label_hint);
         Ok(make_text_entry(
