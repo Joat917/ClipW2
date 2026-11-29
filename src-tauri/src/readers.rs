@@ -1,3 +1,4 @@
+use crate::i18n;
 use crate::types::{Content, Entry};
 use crate::utils::{
     classify_text, decode_text_bytes, hex_dump, is_ascii, is_printable_text, safe_truncate,
@@ -62,19 +63,19 @@ pub unsafe fn read_format(id: u32) -> windows::core::Result<(Entry, Option<Vec<u
 
             let entry = match id {
                 1 => build_text_entry(
-                    data, name, id, "text", "纯文本 (ANSI)", desc,
+                    data, name, id, "text", i18n::label_plain_ansi(), desc,
                     unicode_reference.as_deref(),
                 ),
                 4 => build_text_entry(
-                    data, name, id, "text", "SYLK (符号链接)", desc,
+                    data, name, id, "text", i18n::label_sylk(), desc,
                     unicode_reference.as_deref(),
                 ),
                 5 => build_text_entry(
-                    data, name, id, "text", "DIF (数据交换)", desc,
+                    data, name, id, "text", i18n::label_dif(), desc,
                     unicode_reference.as_deref(),
                 ),
                 7 => build_text_entry(
-                    data, name, id, "text", "纯文本 (OEM)", desc,
+                    data, name, id, "text", i18n::label_plain_oem(), desc,
                     unicode_reference.as_deref(),
                 ),
                 8 => handle_dib(data, name, id, desc),
@@ -91,14 +92,14 @@ pub unsafe fn read_format(id: u32) -> windows::core::Result<(Entry, Option<Vec<u
                     format_name: name,
                     format_id: id,
                     category: "empty".into(),
-                    type_label: "空".into(),
+                    type_label: i18n::label_empty().into(),
                     encoding: None,
                     description: desc,
                     content: None,
                     width: None,
                     height: None,
                     size: None,
-                    preview: Some("(无数据)".into()),
+                    preview: Some(i18n::preview_no_data().into()),
                 },
                 None,
             ))
@@ -106,7 +107,7 @@ pub unsafe fn read_format(id: u32) -> windows::core::Result<(Entry, Option<Vec<u
     }
 }
 
-unsafe fn read_global_memory(h_global: HANDLE) -> Option<Vec<u8>> {
+pub(crate) unsafe fn read_global_memory(h_global: HANDLE) -> Option<Vec<u8>> {
     let hmem = HGLOBAL(h_global.0);
     let p_mem = GlobalLock(hmem);
     if p_mem.is_null() {
@@ -122,7 +123,7 @@ unsafe fn read_global_memory(h_global: HANDLE) -> Option<Vec<u8>> {
     Some(data)
 }
 
-unsafe fn read_unicodetext() -> Option<String> {
+pub unsafe fn read_unicodetext() -> Option<String> {
     let h = GetClipboardData(13).ok()?;
     if h.is_invalid() {
         return None;
@@ -176,7 +177,13 @@ fn build_text_entry_utf16(
     description: Option<String>,
 ) -> windows::core::Result<Entry> {
     if data.is_empty() {
-        return Ok(empty_entry(name, id, "text", "纯文本 (Unicode)", description));
+        return Ok(empty_entry(
+            name,
+            id,
+            "text",
+            i18n::label_plain_unicode(),
+            description,
+        ));
     }
     let text = if data.len() >= 2 {
         let u16_data: Vec<u16> = data
@@ -194,7 +201,7 @@ fn build_text_entry_utf16(
         name,
         id,
         "text",
-        "纯文本 (Unicode)",
+        i18n::label_plain_unicode(),
         Some("UTF-16LE"),
         description,
         data.len(),
@@ -249,14 +256,14 @@ fn try_build_entry(
     }
     if lower_name == "png" {
         return Ok(image_entry(
-            name, id, &format!("PNG ({})", label_hint), description,
-            None, None, data.len(), format!("PNG, {} 字节", data.len()),
+            name, id, &i18n::label_png(label_hint), description,
+            None, None, data.len(), i18n::preview_png(data.len()),
         ));
     }
 
     let (text, enc) = decode_text_bytes(data, None);
     if is_printable_text(&text) {
-        let type_label = format!("文本 ({})", label_hint);
+        let type_label = i18n::label_text(label_hint);
         Ok(make_text_entry(
             text,
             name,
@@ -269,7 +276,7 @@ fn try_build_entry(
         ))
     } else {
         Ok(binary_entry(
-            name, id, &format!("二进制 ({})", label_hint), description,
+            name, id, &i18n::label_binary(label_hint), description,
             data.len(), &hex_dump(data, data.len()),
         ))
     }
@@ -330,7 +337,7 @@ fn empty_entry(
         width: None,
         height: None,
         size: None,
-        preview: Some("(空)".into()),
+        preview: Some(i18n::preview_empty().into()),
     }
 }
 
@@ -395,7 +402,7 @@ fn handle_bitmap(
         format_name: name,
         format_id: id,
         category: "binary".into(),
-        type_label: "CF_BITMAP (GDI 位图句柄)".into(),
+        type_label: i18n::label_bitmap().into(),
         encoding: None,
         description,
         content: Some(Content::Text(handle_hex.clone())),
@@ -413,11 +420,14 @@ fn handle_dib(
     description: Option<String>,
 ) -> windows::core::Result<Entry> {
     if data.len() < 40 {
-        return Ok(binary_entry(name, id, "DIB (设备无关位图)", description, data.len(), "(数据不足)"));
+        return Ok(binary_entry(
+            name, id, i18n::label_dib(), description,
+            data.len(), i18n::preview_insufficient_data(),
+        ));
     }
     let (width, height, bit_count) = parse_dib_header(data);
     Ok(image_entry(
-        name, id, "DIB (设备无关位图)", description,
+        name, id, i18n::label_dib(), description,
         Some(width), Some(height), data.len(),
         format!("{} x {} px, {}-bit", width, height, bit_count),
     ))
@@ -430,11 +440,14 @@ fn handle_dib_v5(
     description: Option<String>,
 ) -> windows::core::Result<Entry> {
     if data.len() < 124 {
-        return Ok(binary_entry(name, id, "DIBv5 (设备无关位图 v5)", description, data.len(), "(数据不足)"));
+        return Ok(binary_entry(
+            name, id, i18n::label_dibv5(), description,
+            data.len(), i18n::preview_insufficient_data(),
+        ));
     }
     let (width, height, bit_count) = parse_dib_header(data);
     Ok(image_entry(
-        name, id, "DIBv5 (设备无关位图 v5)", description,
+        name, id, i18n::label_dibv5(), description,
         Some(width), Some(height), data.len(),
         format!("{} x {} px, {}-bit", width, height, bit_count),
     ))
@@ -452,14 +465,14 @@ fn handle_emf(name: String, id: u32, description: Option<String>) -> windows::co
         format_name: name,
         format_id: id,
         category: "image".into(),
-        type_label: "增强型图元文件 (EMF)".into(),
+        type_label: i18n::label_emf().into(),
         encoding: None,
         description,
         content: None,
         width: None,
         height: None,
         size: None,
-        preview: Some("(EMF 数据)".into()),
+        preview: Some(i18n::preview_emf().into()),
     })
 }
 
@@ -481,17 +494,13 @@ unsafe fn handle_file_list(
         files.push(file);
     }
 
-    let preview = if files.is_empty() {
-        "0 个文件".into()
-    } else {
-        format!("{} 个文件: {}", files.len(), files.join(", "))
-    };
+    let preview = i18n::preview_file_count(files.len(), &files.join(", "));
 
     Ok(Entry {
         format_name: name,
         format_id: id,
         category: "files".into(),
-        type_label: "文件列表 (HDROP)".into(),
+        type_label: i18n::label_file_list().into(),
         encoding: None,
         description,
         content: Some(Content::Files(files)),
@@ -538,25 +547,5 @@ pub fn get_format_name(id: u32) -> String {
 }
 
 fn get_format_description(id: u32) -> Option<String> {
-    let desc = match id {
-        1 => "ANSI 编码文本，CR-LF 换行，null 结尾",
-        2 => "设备相关位图 (HBITMAP)",
-        3 => "旧式 GDI 图元文件",
-        4 => "Microsoft 符号链接格式，ASCII 文本，用于 Excel 数据交换",
-        5 => "数据交换格式，ASCII 文本，用于电子表格数据",
-        6 => "TIFF 图片格式",
-        7 => "OEM 编码文本，CR-LF 换行",
-        8 => "设备无关位图 (DIB)",
-        9 => "颜色调色板",
-        10 => "手写笔输入数据",
-        11 => "RIFF 音频数据",
-        12 => "WAVE 音频格式",
-        13 => "UTF-16LE 编码文本",
-        14 => "增强型图元文件 (EMF)",
-        15 => "拖放文件列表 (HDROP)",
-        16 => "区域设置标识符 (LCID)",
-        17 => "设备无关位图 v5 (DIBv5)",
-        _ => return None,
-    };
-    Some(desc.to_string())
+    i18n::format_description(id).map(str::to_string)
 }

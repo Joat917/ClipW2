@@ -1,5 +1,6 @@
 mod cache;
 mod commands;
+mod i18n;
 mod readers;
 mod types;
 mod utils;
@@ -15,7 +16,11 @@ pub fn run() {
             commands::read_clipboard,
             commands::get_format_raw_data,
             commands::get_format_hash,
-            commands::get_clipboard_hash
+            commands::get_clipboard_hash,
+            commands::clear_clipboard,
+            commands::clear_rich_format,
+            commands::save_format_to_downloads,
+            commands::open_in_explorer
         ])
         .run(tauri::generate_context!())
         .expect("启动 Tauri 应用时出错");

@@ -1,3 +1,4 @@
+use crate::i18n;
 use encoding_rs::{Encoding, EUC_JP, GB18030, GBK, SHIFT_JIS, UTF_16LE, UTF_8};
 
 pub fn calculate_hash(data: &[u8]) -> String {
@@ -33,7 +34,7 @@ pub fn hex_dump(data: &[u8], max_bytes: usize) -> String {
         result.push_str("|\n");
     }
     if data.len() > max_bytes {
-        result.push_str(&format!("  ... (还有 {} 字节)\n", data.len() - max_bytes));
+        result.push_str(&format!("  ... ({})\n", i18n::preview_more_bytes(data.len() - max_bytes)));
     }
     result.trim_end().to_string()
 }
